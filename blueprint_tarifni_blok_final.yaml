@@ -1,63 +1,80 @@
 blueprint:
   name: Tarifni blok in power budget
-  description: Določa tarifni blok (1–5) glede na slovenski urnik in nastavi power budget glede na blok.
-  domain: sensor
-  input: {}
+  description: Določa tarifni blok in razpoložljivo moč glede na slovenski urnik
+  domain: automation
+  input:
+    tarifni_blok_entity:
+      name: Tarifni blok senzor
+      description: Entiteta, kamor se shrani trenutni tarifni blok
+      selector:
+        entity:
+          domain: input_number
+    power_budget_entity:
+      name: Power budget senzor
+      description: Entiteta, kamor se shrani trenutni power budget (W)
+      selector:
+        entity:
+          domain: input_number
 
-sensor:
-  - name: "Tarifni blok"
-    unique_id: "tarifni_blok"
-    state: >
-      {% set hour = now().hour %}
-      {% set minute = now().minute %}
-      {% set day = now().weekday() %}
-      {% set time = hour * 60 + minute %}
-      {% set sezona = 1 if now().month in [11,12,1,2] else 0 %}
-      {% if day in [5,6] %}
-        {% set blok = 5 %}
-      {% elif sezona == 1 %}
-        {% if 420 <= time < 840 or 960 <= time < 1200 %}
-          {% set blok = 1 %}
-        {% elif 360 <= time < 420 or 840 <= time < 960 %}
-          {% set blok = 2 %}
-        {% elif 1200 <= time < 1320 %}
-          {% set blok = 3 %}
-        {% elif 0 <= time < 360 %}
-          {% set blok = 4 %}
-        {% else %}
-          {% set blok = 5 %}
-        {% endif %}
-      {% else %}
-        {% if 420 <= time < 840 or 960 <= time < 1200 %}
-          {% set blok = 2 %}
-        {% elif 360 <= time < 420 or 840 <= time < 960 %}
-          {% set blok = 3 %}
-        {% elif 1200 <= time < 1320 %}
-          {% set blok = 4 %}
-        {% elif 0 <= time < 360 or 1320 <= time < 1440 %}
-          {% set blok = 5 %}
-        {% else %}
-          {% set blok = 2 %}
-        {% endif %}
-      {% endif %}
-      {{ blok }}
-    attributes:
-      sezona: >
-        {% if now().month in [11,12,1,2] %}
-          višja
-        {% else %}
-          nižja
-        {% endif %}
-      dan: >
-        {% set dan = ['Ponedeljek','Torek','Sreda','Četrtek','Petek','Sobota','Nedelja'] %}
-        {{ dan[now().weekday()] }}
+trigger:
+  - platform: time_pattern
+    minutes: "/5"
+  - platform: homeassistant
+    event: start
 
-  - name: "Power budget"
-    unique_id: "power_budget"
-    state: >
-      {% set blok = states('sensor.tarifni_blok') | int %}
-      {% set budget = {1: 11000, 2: 13000, 3: 15000, 4: 17000, 5: 19000} %}
-      {{ budget[blok] }}
-    unit_of_measurement: "W"
-    attributes:
-      vir: "Določeno glede na tarifni blok"
+action:
+  - variables:
+      now: "{{ now() }}"
+      hour: "{{ now.hour }}"
+      minute: "{{ now.minute }}"
+      weekday: "{{ now.weekday() }}"
+      month: "{{ now.month }}"
+      sezona: >-
+        {% if month in [11, 12, 1, 2] %}
+          visoka
+        {% else %}
+          nizka
+        {% endif %}
+      blok: >-
+        {% if weekday in [5, 6] %}
+          5
+        {% elif sezona == 'visoka' %}
+          {% if hour in [7,8,9,10,11,12,13] or hour in [16,17,18,19] %}
+            1
+          {% elif hour in [6,14,15] %}
+            2
+          {% elif hour in [20,21] %}
+            3
+          {% elif hour in [0,1,2,3,4,5] %}
+            4
+          {% else %}
+            5
+          {% endif %}
+        {% else %}
+          {% if hour in [7,8,9,10,11,12,13] or hour in [16,17,18,19] %}
+            2
+          {% elif hour in [6,14,15] %}
+            3
+          {% elif hour in [20,21] %}
+            4
+          {% elif hour in [0,1,2,3,4,5,22,23] %}
+            5
+          {% else %}
+            5
+          {% endif %}
+        {% endif %}
+      budget: >-
+        {% set budgets = {1: 11000, 2: 13000, 3: 15000, 4: 17000, 5: 19000} %}
+        {{ budgets[blok | int] }}
+
+  - service: input_number.set_value
+    target:
+      entity_id: !input tarifni_blok_entity
+    data:
+      value: "{{ blok | int }}"
+
+  - service: input_number.set_value
+    target:
+      entity_id: !input power_budget_entity
+    data:
+      value: "{{ budget | int }}"
