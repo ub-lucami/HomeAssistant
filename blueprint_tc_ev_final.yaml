@@ -1,0 +1,86 @@
+
+blueprint:
+  name: Pametno upravljanje TČ in EV polnilnice
+  description: >
+    Upravljanje toplotne črpalke Kronoterm WPG-15E-1-HT in EV polnilnice glede na power budget (vključno z net meteringom).
+    Vključuje Modbus nadzor kompresorja in obtočnih črpalk, dinamično prilagajanje toka EV polnilnice, spremljanje porabe,
+    avtomatizacije za vklop/izklop naprav ter ročni override.
+  domain: automation
+  input:
+    power_budget_sensor:
+      name: Senzor razpoložljive moči
+      description: Senzor, ki prikazuje trenutno razpoložljiv power budget (npr. grid limit + solarna proizvodnja).
+      selector:
+        entity:
+          domain: sensor
+    total_consumption_sensor:
+      name: Senzor skupne porabe
+      description: Senzor, ki prikazuje trenutno skupno porabo (TČ + EV + ostali porabniki).
+      selector:
+        entity:
+          domain: sensor
+    modbus_compressor_switch:
+      name: Modbus stikalo kompresorja
+      description: Modbus entiteta za vklop/izklop kompresorja TČ.
+      selector:
+        entity:
+          domain: switch
+    modbus_pump_switch:
+      name: Modbus stikalo obtočnih črpalk
+      description: Modbus entiteta za vklop/izklop obtočnih črpalk TČ.
+      selector:
+        entity:
+          domain: switch
+    ev_current_service:
+      name: Storitev za nastavitev toka EV polnilnice
+      description: REST ali Modbus storitev za nastavitev toka polnjenja EV (npr. rest_command.ev_set_current).
+      selector:
+        text:
+    override_switch:
+      name: Ročni override
+      description: Stikalo, ki onemogoči avtomatizacijo (npr. switch.override_tc_ev).
+      selector:
+        entity:
+          domain: switch
+
+trigger:
+  - platform: time_pattern
+    minutes: "/1"
+
+condition:
+  - condition: state
+    entity_id: !input override_switch
+    state: "off"
+
+action:
+  - variables:
+      power_budget: "{{ states(!input power_budget_sensor) | float }}"
+      total_consumption: "{{ states(!input total_consumption_sensor) | float }}"
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ total_consumption > power_budget }}"
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: !input modbus_compressor_switch
+          - service: switch.turn_on
+            target:
+              entity_id: !input modbus_pump_switch
+          - service: !input ev_current_service
+            data:
+              current: 6
+      - conditions:
+          - condition: template
+            value_template: "{{ total_consumption < (power_budget - 3000) }}"
+        sequence:
+          - service: switch.turn_on
+            target:
+              entity_id: !input modbus_compressor_switch
+          - service: switch.turn_on
+            target:
+              entity_id: !input modbus_pump_switch
+          - service: !input ev_current_service
+            data:
+              current: 16
+mode: single

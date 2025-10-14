@@ -1,0 +1,46 @@
+
+template:
+  - sensor:
+      - name: "Tarifni blok"
+        unique_id: tarifni_blok
+        state: >
+          {% set now = now() %}
+          {% set hour = now.hour %}
+          {% set minute = now.minute %}
+          {% set weekday = now.weekday() %}
+          {% set time = hour * 60 + minute %}
+          {% if weekday < 5 %}
+            {% if (time >= 420 and time < 840) or (time >= 960 and time < 1200) %}
+              1
+            {% elif (time >= 360 and time < 420) or (time >= 840 and time < 960) %}
+              2
+            {% elif (time >= 1200 and time < 1320) %}
+              3
+            {% elif (time >= 0 and time < 360) %}
+              4
+            {% else %}
+              5
+            {% endif %}
+          {% else %}
+            {% if (time >= 0 and time < 360) %}
+              4
+            {% else %}
+              5
+            {% endif %}
+          {% endif %}
+        icon: mdi:calendar-clock
+
+      - name: "Power Budget"
+        unique_id: power_budget
+        unit_of_measurement: "W"
+        state: >
+          {% set block = states('sensor.tarifni_blok') | int %}
+          {% set limits = {
+            1: 11000,
+            2: 13000,
+            3: 15000,
+            4: 17000,
+            5: 19000
+          } %}
+          {{ limits[block] }}
+        icon: mdi:flash
